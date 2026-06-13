@@ -665,17 +665,16 @@ function drawMoonDiagram() {
   const mx = ex + orbit * Math.cos(a), my = ey + orbit * Math.sin(a) * (MOON.wax ? 1 : -1);
   g.strokeStyle = 'rgba(150,210,255,0.65)'; g.setLineDash([2, 3]);  // 地球→月球的視線
   g.beginPath(); g.moveTo(ex, ey); g.lineTo(mx, my); g.stroke(); g.setLineDash([]);
-  g.save(); g.beginPath(); g.arc(mx, my, 9, 0, TAU); g.clip();  // 月球：左半亮、右半暗
-  g.fillStyle = '#3a3a42'; g.fillRect(mx - 9, my - 9, 18, 18);
-  g.fillStyle = '#ececf2'; g.fillRect(mx - 9, my - 9, 9, 18);
-  g.restore();
-  g.strokeStyle = 'rgba(210,210,220,0.45)'; g.lineWidth = 0.8;
-  g.beginPath(); g.arc(mx, my, 9, 0, TAU); g.stroke();
+  const sa = Math.atan2(ey - my, 20 - mx);   // 月球→太陽方向：受光面隨位置即時轉動
+  drawPhaseDisc(g, mx, my, 10, 0.5, sa, '#ececf2', '#3a3a42');
   g.fillStyle = 'rgba(255,221,150,0.85)'; g.fillText('太陽', 20, ey + 26);
   g.fillStyle = 'rgba(150,190,255,0.9)'; g.fillText('地球', ex, ey + 26);
   g.fillStyle = 'rgba(225,228,240,0.9)'; g.fillText('月球', mx, my - 13);
 }
 function drawMoonCard() {
+  const mn = $('mName'), mp = $('mPct');   // 與示意圖同一條每幀更新路徑，文字永遠同步
+  if (mn) mn.textContent = phaseName(MOON.frac, MOON.wax);
+  if (mp) mp.textContent = Math.round(MOON.frac * 100) + '%';
   if (moonShapeCtx) {
     moonShapeCtx.clearRect(0, 0, 64, 64);
     drawPhaseDisc(moonShapeCtx, 32, 32, 26, MOON.frac, Math.PI, '#ececf2', '#3a3a42');  // 受光朝左，與示意圖一致
@@ -833,11 +832,6 @@ function updateHud(hot) {
     const km = (selected.curR * AU_E8KM).toFixed(2);
     dist.textContent = selected.curR.toFixed(3) + ' AU · ' + km + ' 億公里';
   }
-  if (selected === MOON) {
-    const mn = $('mName'), mp = $('mPct');
-    if (mn) mn.textContent = phaseName(MOON.frac, MOON.wax);
-    if (mp) mp.textContent = Math.round(MOON.frac * 100) + '%';
-  }
 }
 function weightTag(g) {
   if (g < 0.5) return '輕得像羽毛，可以跳超高！';
@@ -848,7 +842,8 @@ function weightTag(g) {
 function speak(b) {
   if (!window.speechSynthesis) return;
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(b.name + '，' + b.kid.nick + '。' + b.kid.fun);
+  const lead = b === MOON ? '現在是' + phaseName(MOON.frac, MOON.wax) + '。' : '';
+  const u = new SpeechSynthesisUtterance(lead + b.name + '，' + b.kid.nick + '。' + b.kid.fun);
   u.lang = 'zh-TW'; u.rate = 0.92; u.pitch = 1.08;
   const v = speechSynthesis.getVoices().find(x => /zh-TW|zh-HK|zh-CN|Chinese|Mandarin|Cantonese/i.test(x.lang + ' ' + x.name));
   if (v) u.voice = v;
@@ -887,8 +882,8 @@ function moonAdultHTML() {
     ['繞地球一圈', '27.3 天'],
     ['表面溫度', '−173 至 127 °C'],
   ].map(([k, v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join('');
-  return `<h2>月球</h2><div class="type">地球的衛星</div>
-    <div class="mphase">目前相位：<b id="mName">—</b>（照明 <b id="mPct">—</b>）</div>
+  return `<h2 id="mName">月球</h2><div class="type">月球 · 地球的衛星</div>
+    <div class="mphase">目前被太陽照亮 <b id="mPct">—</b></div>
     <canvas id="moonDiagram" class="mdiagram"></canvas>
     <div class="mcap">太陽（左）照亮月球朝它的一半；藍色虛線是我們從地球看出去的視線。月球繞地球時，視線看到的受光面多寡改變，就形成月相。</div>
     ${rows}
@@ -898,10 +893,10 @@ function moonKidHTML() {
   return `
     <div class="khead">
       <canvas id="moonShape" class="kmoon"></canvas>
-      <div><div class="kname">月球</div><div class="knick">${MOON.kid.nick}</div></div>
+      <div><div class="kname" id="mName">月球</div><div class="knick">月球 · ${MOON.kid.nick}</div></div>
     </div>
     <button id="kSpeak" class="kspeak">🔊 唸給我聽</button>
-    <div class="mphase">現在是 <b id="mName">—</b>，亮了 <b id="mPct">—</b></div>
+    <div class="mphase">月亮現在被太陽照亮了 <b id="mPct">—</b></div>
     <canvas id="moonDiagram" class="mdiagram"></canvas>
     <div class="mcap">太陽從左邊照過來，月球朝太陽的一半是亮的，背面是黑的。藍色虛線是你從地球看月亮的方向。</div>
     <div class="mexplain">月球繞著地球轉，當我們看到亮的部分時多時少，月亮就「變形」了！這不是被影子遮住，而是我們看的角度不一樣。</div>
@@ -916,6 +911,8 @@ function setupMoonCanvases() {
   };
   moonDiagCtx = setup(moonDiagram = $('moonDiagram'), 232, 124);
   moonShapeCtx = setup(moonShape = $('moonShape'), 64, 64);
+  const mn = $('mName'); if (mn) mn.textContent = phaseName(MOON.frac, MOON.wax);  // 開卡即顯示相位名，免閃爍
+  const mp = $('mPct'); if (mp) mp.textContent = Math.round(MOON.frac * 100) + '%';
 }
 function openInfo(b) {
   const moon = b.special === 'moon';
