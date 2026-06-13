@@ -1,0 +1,1152 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>太陽系模擬（3D）</title>
+<style>
+  :root {
+    --glass: rgba(14, 17, 30, 0.72);
+    --glass-border: rgba(255, 255, 255, 0.09);
+    --text: #dfe6f5;
+    --text-dim: #8d97b3;
+    --accent: #7aa2ff;
+    --gold: #ffd98a;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; overflow: hidden; background: #04050c;
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei", "Segoe UI", Roboto, sans-serif;
+    color: var(--text);
+    -webkit-user-select: none; user-select: none;
+  }
+  #sim { position: fixed; inset: 0; display: block; cursor: grab; touch-action: none; }
+  #sim.dragging { cursor: grabbing; }
+
+  .panel {
+    position: fixed; z-index: 10;
+    background: var(--glass); border: 1px solid var(--glass-border);
+    border-radius: 12px; padding: 8px 12px;
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
+  }
+
+  #topbar {
+    top: 14px; left: 14px;
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    max-width: calc(100vw - 28px);
+  }
+  #topbar .title { font-weight: 650; letter-spacing: 0.4px; margin-right: 2px; }
+  #date { font-variant-numeric: tabular-nums; color: var(--text-dim); min-width: 124px; }
+  #speedLabel { font-variant-numeric: tabular-nums; color: var(--text-dim); min-width: 88px; }
+  #zodiacNow { color: var(--text-dim); }
+  #zodiacNow b { color: var(--gold); font-weight: 600; }
+
+  button {
+    background: rgba(255, 255, 255, 0.07); color: var(--text);
+    border: 1px solid var(--glass-border); border-radius: 8px;
+    padding: 4px 10px; font: inherit; cursor: pointer; line-height: 1.3;
+  }
+  button:hover { background: rgba(255, 255, 255, 0.14); }
+  button.icon { width: 30px; padding: 4px 0; text-align: center; }
+
+  input[type="range"] { width: 150px; accent-color: var(--accent); cursor: pointer; }
+
+  #viewbar {
+    top: 14px; right: 14px;
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end;
+  }
+  .pill {
+    background: rgba(255, 255, 255, 0.05); border: 1px solid var(--glass-border);
+    border-radius: 999px; padding: 3px 11px; cursor: pointer;
+    color: var(--text-dim); font-size: 12px; transition: all 0.15s;
+  }
+  .pill:hover { color: var(--text); }
+  .pill.on { background: rgba(122, 162, 255, 0.16); border-color: rgba(122, 162, 255, 0.45); color: var(--accent); }
+
+  #chips {
+    bottom: 14px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 4px; flex-wrap: wrap; justify-content: center;
+    max-width: calc(100vw - 28px); padding: 6px 10px;
+  }
+  .chip {
+    display: flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px; cursor: pointer;
+    color: var(--text-dim); font-size: 12px; border: 1px solid transparent;
+  }
+  .chip:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+  .chip.sel { color: var(--text); background: rgba(122, 162, 255, 0.14); border-color: rgba(122, 162, 255, 0.4); }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+
+  #info {
+    top: 70px; right: 14px; width: 268px; padding: 14px 16px;
+    transition: opacity 0.2s, transform 0.2s;
+  }
+  #info.hidden { opacity: 0; transform: translateX(12px); pointer-events: none; }
+  #info h2 { margin: 0 0 2px; font-size: 17px; }
+  #info .type { color: var(--text-dim); font-size: 12px; margin-bottom: 10px; }
+  #info .row { display: flex; justify-content: space-between; gap: 12px; padding: 3.5px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+  #info .row span:first-child { color: var(--text-dim); }
+  #info .row span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  #info .fact { margin-top: 10px; color: var(--text-dim); font-size: 12px; font-style: italic; }
+  #infoClose { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; padding: 0; border-radius: 6px; color: var(--text-dim); }
+
+  #info.kid { width: 292px; }
+  .khead { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+  .kp { position: relative; width: 72px; height: 72px; border-radius: 50%; flex: none; box-shadow: 0 0 22px rgba(255, 210, 140, 0.16); }
+  .kr { position: absolute; top: 50%; left: -14px; width: 100px; height: 26px; margin-top: -13px; border-radius: 50%; border: 3px solid rgba(224, 194, 150, 0.8); transform: rotate(-16deg); }
+  .kname { font-size: 24px; font-weight: 650; }
+  .knick { font-size: 14px; color: var(--text-dim); margin-top: 2px; }
+  .kspeak { width: 100%; margin: 2px 0 14px; padding: 9px 0; font-size: 15px; background: rgba(122, 162, 255, 0.16); border-color: rgba(122, 162, 255, 0.4); color: #cdddff; border-radius: 10px; }
+  .kspeak:hover { background: rgba(122, 162, 255, 0.26); }
+  .kspeak.on { background: rgba(122, 162, 255, 0.32); }
+  .krow { padding: 9px 0; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+  .klab { font-size: 13px; color: var(--text-dim); margin-bottom: 3px; }
+  .kbig, .kwbig { font-size: 17px; font-weight: 600; }
+  .kdots { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+  .kd { width: 12px; height: 12px; border-radius: 50%; background: #5d8fd8; }
+  .kwtag { font-size: 13px; color: var(--gold); margin-top: 3px; }
+  .kfun { margin-top: 12px; padding: 10px 12px; background: rgba(255, 217, 138, 0.1); border-radius: 10px; font-size: 14px; color: #ffe9bf; }
+  .mdiagram { width: 232px; height: 124px; display: block; margin: 4px 0 8px; background: rgba(0, 0, 0, 0.28); border-radius: 9px; }
+  .kmoon { width: 64px; height: 64px; flex: none; }
+  .mphase { font-size: 14px; margin: 2px 0; }
+  .mphase b { color: var(--gold); font-weight: 600; }
+  .mcap { font-size: 12px; color: var(--text-dim); margin-bottom: 9px; line-height: 1.5; }
+  .mexplain { font-size: 13px; margin: 2px 0 10px; padding: 9px 11px; background: rgba(255, 217, 138, 0.1); border-radius: 9px; color: #ffe9bf; line-height: 1.55; }
+
+  #mbar { top: 62px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 28px); }
+  #mbar.hidden { display: none; }
+  #mrocket { font-size: 18px; }
+  #mcount { font-variant-numeric: tabular-nums; color: var(--gold); font-weight: 600; min-width: 30px; }
+  #mq { font-size: 15px; font-weight: 500; }
+  #mstamps { display: inline-flex; gap: 4px; margin-left: 2px; }
+  .stamp { width: 13px; height: 13px; border-radius: 50%; background: var(--c); opacity: 0.22; transition: opacity 0.3s; }
+  .stamp.got { opacity: 1; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.18); }
+  .stamp.pop { animation: stamppop 0.5s ease; }
+  @keyframes stamppop { 0% { transform: scale(1); } 40% { transform: scale(1.85); } 100% { transform: scale(1); } }
+  #cheer { position: fixed; top: 36%; left: 50%; transform: translateX(-50%) scale(0.6); z-index: 30; padding: 14px 26px; border-radius: 16px; background: rgba(20, 24, 40, 0.92); border: 1px solid var(--glass-border); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); font-size: 26px; font-weight: 650; color: #fff; opacity: 0; pointer-events: none; transition: opacity 0.25s, transform 0.25s cubic-bezier(.2, 1.4, .4, 1); text-align: center; }
+  #cheer.show { opacity: 1; transform: translateX(-50%) scale(1); }
+  #cheer.soft { font-size: 22px; background: rgba(48, 36, 20, 0.92); }
+  #cheer.big { font-size: 23px; pointer-events: auto; }
+  #cheer button { display: block; margin: 12px auto 0; font-size: 16px; padding: 8px 18px; }
+  .confetti { position: fixed; top: -20px; width: 9px; height: 14px; border-radius: 2px; z-index: 40; pointer-events: none; animation: fall 2.4s ease-in forwards; }
+  @keyframes fall { to { top: 102vh; transform: rotate(560deg); } }
+
+  #hint {
+    bottom: 60px; left: 50%; transform: translateX(-50%);
+    color: var(--text-dim); font-size: 12px; padding: 5px 14px;
+    transition: opacity 1s; pointer-events: none; white-space: nowrap;
+  }
+  #hint.hide { opacity: 0; }
+
+  @media (max-width: 640px) {
+    input[type="range"] { width: 100px; }
+    #info { width: calc(100vw - 28px); top: auto; bottom: 62px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="sim"></canvas>
+
+<div id="topbar" class="panel">
+  <span class="title">太陽系</span>
+  <button id="playBtn" class="icon" title="播放／暫停（空白鍵）">⏸</button>
+  <input id="speed" type="range" min="-1" max="3.3" step="0.01" value="1" title="時間速度">
+  <span id="speedLabel"></span>
+  <span id="date"></span>
+  <span id="zodiacNow"></span>
+</div>
+
+<div id="viewbar" class="panel">
+  <button id="zoomOut" class="icon" title="縮小（−）">−</button>
+  <button id="zoomIn" class="icon" title="放大（+）">+</button>
+  <button id="resetBtn" title="重設視角（0）">⌖</button>
+  <span class="pill on" id="tOrbits">軌道</span>
+  <span class="pill on" id="tLabels">標籤</span>
+  <span class="pill on" id="tBelt">小行星帶</span>
+  <span class="pill on" id="tZodiac">星座</span>
+  <span class="pill" id="tKids">小朋友</span>
+  <span class="pill" id="tGame">任務</span>
+  <span class="pill" id="tScale">真實比例</span>
+</div>
+
+<div id="chips" class="panel"></div>
+
+<div id="info" class="panel hidden">
+  <button id="infoClose">✕</button>
+  <div id="infoBody"></div>
+</div>
+
+<div id="hint" class="panel">拖曳旋轉視角 · 滾輪縮放 · 點擊天體即可跟隨</div>
+
+<div id="mbar" class="panel hidden">
+  <span id="mrocket">🚀</span>
+  <span id="mcount"></span>
+  <span id="mq"></span>
+  <span id="mstamps"></span>
+</div>
+<div id="cheer"></div>
+
+<script>
+'use strict';
+
+// ---------- 軌道數據（J2000 軌道根數；a：AU，T：天，角度：度） ----------
+// i = 軌道傾角，O = 升交點黃經，lp = 近日點黃經，L0 = J2000 曆元平黃經。
+// 哈雷彗星以過近日點日期（1986-02-09 ≈ J2000 − 5075 天）定義；傾角 162° 即逆行軌道。
+const BODIES = [
+  { name:'水星', type:'岩質行星', a:0.38710, e:0.20563, T:87.969,   i:7.005, O:48.331,  lp:77.456,  L0:252.251, rE:0.383, col:'#b3a08e', lit:'#ece0d2', dark:'#34291d',
+    diam:'4,879 公里', day:'58.6 個地球日', year:'88 天', temp:'−173 至 427 °C', moons:'0',
+    fact:'水星的一個太陽日（從日出到下一次日出）長達 176 個地球日——等於它的兩年。' },
+  { name:'金星', type:'岩質行星', a:0.72333, e:0.00677, T:224.701,  i:3.395, O:76.680,  lp:131.533, L0:181.979, rE:0.949, col:'#e6c78a', lit:'#fff0cf', dark:'#5e4a23',
+    diam:'12,104 公里', day:'243 個地球日', year:'225 天', temp:'464 °C', moons:'0',
+    fact:'金星反方向自轉——在金星上，太陽從西邊升起、東邊落下。' },
+  { name:'地球', type:'岩質行星', a:1.00000, e:0.01671, T:365.256,  i:0.0,   O:0.0,     lp:102.937, L0:100.464, rE:1.0,   col:'#5d8fd8', lit:'#cfe4ff', dark:'#11254d', hasMoon:true,
+    diam:'12,756 公里', day:'24 小時', year:'365.25 天', temp:'平均 15 °C', moons:'1',
+    fact:'宇宙中目前唯一已知有生命存在的地方。' },
+  { name:'火星', type:'岩質行星', a:1.52371, e:0.09339, T:686.980,  i:1.850, O:49.558,  lp:336.041, L0:355.453, rE:0.532, col:'#cd6a4a', lit:'#ffc9a8', dark:'#3d1407',
+    diam:'6,792 公里', day:'24.6 小時', year:'687 天', temp:'平均 −63 °C', moons:'2',
+    fact:'擁有奧林帕斯山——高度接近珠穆朗瑪峰三倍的火山，太陽系第一高峰。' },
+  { name:'木星', type:'氣態巨行星', a:5.20288, e:0.04839, T:4332.59,  i:1.304, O:100.474, lp:14.728,  L0:34.397,  rE:11.21, col:'#d3a877', lit:'#ffe9c8', dark:'#4a2f14', banded:true,
+    diam:'142,984 公里', day:'9.9 小時', year:'11.9 年', temp:'−108 °C', moons:'95',
+    fact:'質量比其他所有行星加起來還要大兩倍以上。' },
+  { name:'土星', type:'氣態巨行星', a:9.53667, e:0.05386, T:10759.22, i:2.486, O:113.662, lp:92.599,  L0:49.954,  rE:9.45,  col:'#e0c690', lit:'#fff3d3', dark:'#54401a', ringed:true,
+    diam:'120,536 公里', day:'10.7 小時', year:'29.4 年', temp:'−139 °C', moons:'274',
+    fact:'密度比水還低——如果有夠大的浴缸，土星會浮在水面上。' },
+  { name:'天王星', type:'冰巨行星', a:19.18916, e:0.04726, T:30688.5, i:0.773, O:74.017,  lp:170.954, L0:313.238, rE:4.01, col:'#93d3da', lit:'#e2feff', dark:'#1c4a50',
+    diam:'51,118 公里', day:'17.2 小時', year:'84 年', temp:'−197 °C', moons:'28',
+    fact:'自轉軸傾斜 98°——像滾桶一樣側躺著繞太陽運行。' },
+  { name:'海王星', type:'冰巨行星', a:30.06992, e:0.00859, T:60182,   i:1.770, O:131.784, lp:44.965,  L0:304.880, rE:3.88, col:'#5273d6', lit:'#c3d4ff', dark:'#101e52',
+    diam:'49,528 公里', day:'16.1 小時', year:'165 年', temp:'−201 °C', moons:'16',
+    fact:'風速可達每小時 2,100 公里——全太陽系最快。' },
+  { name:'哈雷彗星', type:'彗星', a:17.834, e:0.967, T:27510, i:162.26, O:58.42, lp:169.75, dPeri:-5075, rE:0.10, comet:true,
+    col:'#bfe6ff', lit:'#ffffff', dark:'#27475e',
+    diam:'11 公里（彗核）', day:'2.2 天（翻滾自轉）', year:'約 75 年', temp:'—', moons:'0',
+    fact:'上一次造訪內太陽系是 1986 年，下一次回歸在 2061 年年中。' },
+];
+
+// ---------- 兒童模式資料（暱稱、表面重力倍率、地球比較、趣聞） ----------
+const KID_KG = 24; // 以一個約 7 歲小朋友的體重當作比較基準
+const KID = {
+  '水星':   { nick: '最靠近太陽的小不點', g: 0.38, dots: 0,  size: '只有 1/3 個地球大',   fun: '白天熱到能烤焦，晚上又冷到結冰！' },
+  '金星':   { nick: '躲在毒雲後的大火爐', g: 0.91, dots: 0,  size: '和地球差不多大',       fun: '在金星上，太陽從西邊升起！' },
+  '地球':   { nick: '我們住的藍色星球',   g: 1.0,  dots: 1,  size: '這就是我們的家',       fun: '宇宙中目前唯一有生命的地方！' },
+  '火星':   { nick: '紅紅的沙漠星球',     g: 0.38, dots: 0,  size: '大約半個地球大',       fun: '上面有一座比聖母峰高三倍的火山！' },
+  '木星':   { nick: '行星裡的大塊頭',     g: 2.53, dots: 11, size: '和 11 個地球一樣寬',    fun: '它大到可以裝下 1300 個地球！' },
+  '土星':   { nick: '戴著大呼啦圈的行星', g: 1.07, dots: 9,  size: '和 9 個地球一樣寬',     fun: '它輕到可以浮在水面上！' },
+  '天王星': { nick: '躺著打滾的星球',     g: 0.89, dots: 4,  size: '和 4 個地球一樣寬',     fun: '它像滾桶一樣躺著轉圈圈！' },
+  '海王星': { nick: '風最大的藍星球',     g: 1.14, dots: 4,  size: '和 4 個地球一樣寬',     fun: '那裡的風比颱風還快十倍！' },
+  '哈雷彗星': { nick: '拖著長尾巴的訪客', g: 0,    dots: 0,  size: '只有一座城市那麼大',   fun: '下次要等到 2061 年才看得到它！' },
+};
+for (const b of BODIES) b.kid = KID[b.name];
+
+// ---------- 月球（地球的衛星，可點擊；卡片以日‑地‑月即時關係為核心） ----------
+const MOON = {
+  name: '月球', type: '地球的衛星', special: 'moon', col: '#cfd0d6', lit: '#f4f4f8', dark: '#3a3a42',
+  frac: 0, wax: false, disp: null, scr: null, rpx: 0,
+  kid: { nick: '地球唯一的好朋友', fun: '它一面永遠望著地球，另一面我們從地球永遠看不到！' },
+};
+
+// ---------- 黃道十二星座（主要亮星：[赤經(小時), 赤緯(度), 視星等, 色彩?]，J2000 近似值） ----------
+// 色彩：1 = 橙紅（如心宿二、畢宿五），2 = 藍白，3 = 橙黃。連線為簡化星座線。
+const ZODIAC = [
+  { n:'白羊座', s:[[2.119,23.46,2.0],[1.911,20.81,2.6],[1.892,19.29,3.9],[2.833,27.26,3.6]],
+    l:[[3,0],[0,1],[1,2]] },
+  { n:'金牛座', s:[[4.599,16.51,0.9,1],[5.438,28.61,1.7],[5.627,21.14,3.0],[4.478,15.87,3.4],[4.330,15.63,3.6],[4.382,17.54,3.8],[4.477,19.18,3.5],[4.011,12.49,3.5]],
+    l:[[7,4],[4,5],[5,6],[6,1],[4,3],[3,0],[0,2]] },
+  { n:'雙子座', s:[[7.577,31.89,1.6],[7.755,28.03,1.1,3],[6.629,16.40,1.9],[6.383,22.51,2.9],[6.732,25.13,3.0],[6.248,22.51,3.3],[6.755,12.90,3.4],[7.335,21.98,3.5],[7.301,16.54,3.6],[7.185,30.25,4.4],[7.599,26.90,4.1]],
+    l:[[0,9],[9,4],[4,3],[3,5],[4,2],[1,10],[10,7],[7,8],[8,6],[9,10]] },
+  { n:'巨蟹座', s:[[8.275,9.19,3.5],[8.745,18.15,3.9],[8.722,21.47,4.7],[8.975,11.86,4.3],[8.778,28.76,4.0]],
+    l:[[4,2],[2,1],[1,0],[1,3]] },
+  { n:'獅子座', s:[[10.140,11.97,1.4,2],[11.818,14.57,2.1],[10.333,19.84,2.6],[11.235,20.52,2.6],[9.765,23.77,3.0],[10.278,23.42,3.4],[10.122,16.76,3.5],[11.237,15.43,3.3],[9.880,26.01,3.9]],
+    l:[[0,6],[6,2],[2,5],[5,8],[8,4],[2,3],[3,1],[1,7],[7,0]] },
+  { n:'處女座', s:[[13.420,-11.16,1.0,2],[12.695,-1.45,2.7],[13.036,10.96,2.8],[12.927,3.40,3.4],[11.845,1.76,3.6],[12.332,-0.67,3.9],[13.166,-5.54,4.4],[13.578,-0.60,3.4]],
+    l:[[4,5],[5,1],[1,3],[3,2],[1,6],[6,0],[0,7],[7,3]] },
+  { n:'天秤座', s:[[14.848,-16.04,2.8],[15.283,-9.38,2.6],[15.592,-14.79,3.9],[15.068,-25.28,3.3],[15.617,-28.14,3.6]],
+    l:[[0,1],[1,2],[2,0],[0,3],[2,4]] },
+  { n:'天蠍座', s:[[16.490,-26.43,1.0,1],[16.090,-19.81,2.6],[16.005,-22.62,2.3],[15.981,-26.11,2.9],[16.353,-25.59,2.9],[16.598,-28.22,2.8],[16.836,-34.29,2.3],[16.864,-38.05,3.0],[16.910,-42.36,3.6],[17.203,-43.24,3.3],[17.622,-43.00,1.9],[17.793,-40.13,3.0],[17.708,-39.03,2.4],[17.560,-37.10,1.6],[17.513,-37.30,2.7]],
+    l:[[1,2],[2,3],[2,4],[4,0],[0,5],[5,6],[6,7],[7,8],[8,9],[9,10],[10,11],[11,12],[12,13],[13,14]] },
+  { n:'射手座', s:[[18.097,-30.42,3.0],[18.350,-29.83,2.7],[18.403,-34.38,1.9],[19.043,-29.88,2.6],[18.762,-26.99,3.2],[18.466,-25.42,2.8],[18.921,-26.30,2.0],[19.115,-27.67,3.3]],
+    l:[[0,1],[1,2],[2,3],[3,4],[4,1],[1,5],[5,4],[4,6],[6,7],[7,3]] },
+  { n:'摩羯座', s:[[20.302,-12.54,3.6],[20.350,-14.78,3.1],[20.768,-25.27,4.1],[20.863,-26.92,4.1],[21.445,-22.41,3.7],[21.784,-16.13,2.9],[21.668,-16.66,3.7],[21.100,-17.23,4.1]],
+    l:[[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,7],[7,0]] },
+  { n:'水瓶座', s:[[22.096,-0.32,2.9],[21.526,-5.57,2.9],[22.361,-1.39,3.8],[22.480,-0.02,3.6],[22.589,-0.12,4.0],[20.795,-9.50,3.8],[22.280,-7.78,4.2],[22.877,-7.58,3.7],[22.911,-15.82,3.3]],
+    l:[[5,1],[1,0],[0,2],[2,3],[3,4],[0,6],[6,7],[7,8]] },
+  { n:'雙魚座', s:[[23.286,3.28,3.7],[23.466,6.38,4.3],[23.667,5.63,4.1],[23.988,6.86,4.0],[23.700,1.78,4.5],[23.448,1.26,4.9],[0.811,7.58,4.4],[1.049,7.89,4.3],[1.690,5.49,4.4],[2.034,2.76,3.8],[1.757,9.16,4.3],[1.525,15.35,3.6]],
+    l:[[0,1],[1,2],[2,3],[3,4],[4,5],[5,0],[3,6],[6,7],[7,8],[8,9],[9,10],[10,11]] },
+];
+
+const TAU = Math.PI * 2, DEG = Math.PI / 180;
+const J2000 = Date.UTC(2000, 0, 1, 12);
+const AU_E8KM = 1.496; // 1 AU ≈ 1.496 億公里
+const EPS = 23.4393 * DEG; // 黃赤交角
+const STAR_COL = ['#ffffff', '#ffb27d', '#cfe0ff', '#ffd9a0'];
+
+// ---------- 全域狀態 ----------
+const canvas = document.getElementById('sim');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0, DPR = 1, FOCAL = 800;
+let P = 0.55;                 // 徑向壓縮指數（1 = 真實比例）
+const SYS = 320;              // 海王星軌道的顯示半徑（世界單位）
+let S = 1;                    // 世界單位 / AU^P
+let yaw = -1.05, pitch = 0.30;
+let zoom = 1, zoomT = 1;
+const DIST0 = 780;
+let target = { x: 0, y: 0, z: 0 };
+let recenter = false;
+let simDays = (Date.now() - J2000) / 864e5;
+let speed = 10;
+let paused = false;
+let selected = null, following = false;
+let gameMode = false, missionQueue = [], missionIdx = 0, stamped = new Set(), answerLock = false;
+let showOrbits = true, showLabels = true, showBelt = true, showZodiac = true;
+let kidsMode = false;
+let stars = [], asteroids = [];
+let earthMoon = null;
+let moonDiagram = null, moonShape = null, moonDiagCtx = null, moonShapeCtx = null;
+let lastT = performance.now(), uiClock = 0;
+let camR, camU, camF, camPos; // 攝影機基底（每幀更新）
+
+// ---------- 開普勒軌道 ----------
+function initMatrix(b) {
+  const w = (b.lp - b.O) * DEG, Or = b.O * DEG, ir = b.i * DEG;
+  const cO = Math.cos(Or), sO = Math.sin(Or), cw = Math.cos(w), sw = Math.sin(w), ci = Math.cos(ir), si = Math.sin(ir);
+  b.m = [
+    cO * cw - sO * sw * ci, -cO * sw - sO * cw * ci,
+    sO * cw + cO * sw * ci, -sO * sw + cO * cw * ci,
+    sw * si,                 cw * si,
+  ];
+}
+function meanAnomaly(b, d) {
+  const M = (b.dPeri !== undefined) ? TAU * ((d - b.dPeri) / b.T) : (b.L0 - b.lp) * DEG + TAU * (d / b.T);
+  return ((M % TAU) + TAU) % TAU;
+}
+// 日心黃道座標（AU）：x 指向春分點，z 指向黃道北極
+function orbitPos(b, d) {
+  const M = meanAnomaly(b, d), e = b.e;
+  let E = M;
+  for (let k = 0; k < 8; k++) E -= (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
+  const xo = b.a * (Math.cos(E) - e), yo = b.a * Math.sqrt(1 - e * e) * Math.sin(E);
+  const m = b.m;
+  return { x: m[0] * xo + m[1] * yo, y: m[2] * xo + m[3] * yo, z: m[4] * xo + m[5] * yo,
+           r: b.a * (1 - e * Math.cos(E)) };
+}
+
+// ---------- 顯示座標（徑向壓縮，方向不變） ----------
+function compress(p) {
+  const r = Math.hypot(p.x, p.y, p.z);
+  if (r < 1e-9) return { x: 0, y: 0, z: 0 };
+  const k = S * Math.pow(r, P) / r;
+  return { x: p.x * k, y: p.y * k, z: p.z * k };
+}
+
+// ---------- 攝影機與投影 ----------
+function camBasis() {
+  const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
+  camF = { x: -cp * cy, y: -cp * sy, z: -sp };
+  camR = { x: -sy, y: cy, z: 0 };
+  camU = { x: -sp * cy, y: -sp * sy, z: cp };
+  const dist = DIST0 / zoom;
+  camPos = { x: target.x - camF.x * dist, y: target.y - camF.y * dist, z: target.z - camF.z * dist };
+}
+const NEAR = 3;
+function proj(p) {
+  const qx = p.x - camPos.x, qy = p.y - camPos.y, qz = p.z - camPos.z;
+  const pz = qx * camF.x + qy * camF.y + qz * camF.z;
+  if (pz < NEAR) return null;
+  const px = qx * camR.x + qy * camR.y + qz * camR.z;
+  const py = qx * camU.x + qy * camU.y + qz * camU.z;
+  return { x: W / 2 + FOCAL * px / pz, y: H / 2 - FOCAL * py / pz, k: FOCAL / pz, pz };
+}
+function projDir(d) { // 無限遠方向（恆星）：只看旋轉
+  const pz = d.x * camF.x + d.y * camF.y + d.z * camF.z;
+  if (pz < 0.04) return null;
+  const px = d.x * camR.x + d.y * camR.y + d.z * camR.z;
+  const py = d.x * camU.x + d.y * camU.y + d.z * camU.z;
+  return { x: W / 2 + FOCAL * px / pz, y: H / 2 - FOCAL * py / pz };
+}
+
+// ---------- 快取建構 ----------
+function rebuildOrbits() {
+  S = SYS / Math.pow(30.5, P);
+  for (const b of BODIES) {
+    const n = b.comet ? 360 : 180, pts = [];
+    for (let k = 0; k <= n; k++) {
+      const E = TAU * k / n;
+      const xo = b.a * (Math.cos(E) - b.e), yo = b.a * Math.sqrt(1 - b.e * b.e) * Math.sin(E);
+      pts.push(compress({ x: b.m[0] * xo + b.m[1] * yo, y: b.m[2] * xo + b.m[3] * yo, z: b.m[4] * xo + b.m[5] * yo }));
+    }
+    b.orbit = pts;
+  }
+}
+function eqToEcl(raH, dec) { // 赤道座標 → 黃道單位向量
+  const a = raH * 15 * DEG, d = dec * DEG;
+  const xe = Math.cos(d) * Math.cos(a), ye = Math.cos(d) * Math.sin(a), ze = Math.sin(d);
+  return { x: xe, y: ye * Math.cos(EPS) + ze * Math.sin(EPS), z: -ye * Math.sin(EPS) + ze * Math.cos(EPS) };
+}
+function initZodiac() {
+  for (const c of ZODIAC) {
+    c.v = c.s.map(s => eqToEcl(s[0], s[1]));
+    let sx = 0, sy = 0, sz = 0;
+    for (const v of c.v) { sx += v.x; sy += v.y; sz += v.z; }
+    const l = Math.hypot(sx, sy, sz);
+    c.cen = { x: sx / l, y: sy / l, z: sz / l };
+    c.lam = Math.atan2(c.cen.y, c.cen.x); // 質心黃經
+  }
+}
+function makeStars() {
+  stars = [];
+  for (let n = 0; n < 480; n++) {
+    const z = Math.random() * 2 - 1, ph = Math.random() * TAU, rr = Math.sqrt(1 - z * z);
+    stars.push({
+      d: { x: rr * Math.cos(ph), y: rr * Math.sin(ph), z },
+      s: 0.5 + Math.random() * 1.3,
+      a: 0.1 + Math.random() * 0.45,
+      tw: Math.random() < 0.2 ? 0.8 + Math.random() * 1.6 : 0, ph: Math.random() * TAU,
+      c: Math.random() < 0.12 ? '#ffe3c2' : (Math.random() < 0.18 ? '#cfe0ff' : '#ffffff'),
+    });
+  }
+}
+function makeBelt() {
+  asteroids = [];
+  for (let n = 0; n < 600; n++) {
+    const r = 2.15 + (Math.random() + Math.random()) / 2 * 1.2; // 2.15–3.35 AU，中段較密
+    asteroids.push({
+      r, th: Math.random() * TAU,
+      w: TAU / (365.25 * Math.pow(r, 1.5)),          // 開普勒第三定律
+      za: (Math.random() * 2 - 1) * 0.09,            // 軌道面散布（帶厚度）
+      zp: Math.random() * TAU,
+      rp: [Math.pow(r, 0.55), r],
+      a: 0.18 + Math.random() * 0.45, s: Math.random() < 0.85 ? 1 : 2,
+    });
+  }
+}
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = W * DPR; canvas.height = H * DPR;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  FOCAL = Math.min(W, H) * 1.02;
+}
+
+// ---------- 繪製 ----------
+function bodySize(b) { return 2.1 + 2.0 * Math.sqrt(b.rE); } // 世界單位（非實際比例）
+function drawStars(t) {
+  for (const s of stars) {
+    const p = projDir(s.d);
+    if (!p) continue;
+    ctx.globalAlpha = s.tw ? s.a * (0.7 + 0.3 * Math.sin(t * s.tw + s.ph)) : s.a;
+    ctx.fillStyle = s.c;
+    ctx.fillRect(p.x, p.y, s.s, s.s);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawZodiac(hot) {
+  ctx.lineWidth = 1;
+  for (const c of ZODIAC) {
+    const on = c === hot;
+    const pts = c.v.map(projDir);
+    ctx.strokeStyle = on ? 'rgba(255,217,138,0.62)' : 'rgba(140,170,255,0.34)';
+    ctx.beginPath();
+    for (const [i1, i2] of c.l) {
+      const p1 = pts[i1], p2 = pts[i2];
+      if (!p1 || !p2) continue;
+      ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y);
+    }
+    ctx.stroke();
+    for (let k = 0; k < pts.length; k++) {
+      const p = pts[k];
+      if (!p) continue;
+      const mag = c.s[k][2], col = c.s[k][3] || 0;
+      const sz = Math.max(0.8, 3.3 - 0.55 * mag);
+      ctx.globalAlpha = Math.max(0.45, 1.05 - 0.16 * mag);
+      ctx.fillStyle = STAR_COL[col];
+      ctx.beginPath(); ctx.arc(p.x, p.y, sz, 0, TAU); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    const pc = projDir(c.cen);
+    if (pc) {
+      ctx.font = '12px -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei", "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = on ? 'rgba(255,217,138,0.95)' : 'rgba(150,175,235,0.75)';
+      ctx.fillText(c.n, pc.x, pc.y + 22);
+    }
+  }
+}
+function drawOrbit(b) {
+  ctx.beginPath();
+  let pen = false;
+  for (const v of b.orbit) {
+    const p = proj(v);
+    if (!p) { pen = false; continue; }
+    pen ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y);
+    pen = true;
+  }
+  const sel = b === selected;
+  ctx.strokeStyle = sel ? 'rgba(122,162,255,0.5)' : (b.comet ? 'rgba(160,200,255,0.12)' : 'rgba(150,170,220,0.17)');
+  ctx.lineWidth = sel ? 1.4 : 1;
+  if (b.comet) ctx.setLineDash([5, 6]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+function drawBelt() {
+  ctx.fillStyle = '#a99a85';
+  const pi = P === 1 ? 1 : 0;
+  for (const a of asteroids) {
+    const R = S * a.rp[pi];
+    const zr = a.za * Math.sin(a.th + a.zp);
+    const p = proj({ x: R * Math.cos(a.th), y: R * Math.sin(a.th), z: R * zr });
+    if (!p || p.x < -4 || p.x > W + 4 || p.y < -4 || p.y > H + 4) continue;
+    ctx.globalAlpha = a.a;
+    ctx.fillRect(p.x, p.y, a.s, a.s);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawSunAt(p, t) {
+  const r = Math.max(2.5, Math.min(13 * p.k, S * Math.pow(0.307, P) * p.k * 0.5));
+  const glowR = r * (3.4 + 0.18 * Math.sin(t * 1.7));
+  let g = ctx.createRadialGradient(p.x, p.y, r * 0.4, p.x, p.y, glowR);
+  g.addColorStop(0, 'rgba(255,190,80,0.55)');
+  g.addColorStop(0.4, 'rgba(255,120,30,0.16)');
+  g.addColorStop(1, 'rgba(255,90,20,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(p.x, p.y, glowR, 0, TAU); ctx.fill();
+  g = ctx.createRadialGradient(p.x - r * 0.25, p.y - r * 0.25, r * 0.1, p.x, p.y, r);
+  g.addColorStop(0, '#fffce8'); g.addColorStop(0.55, '#ffd961'); g.addColorStop(1, '#ff9528');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU); ctx.fill();
+}
+function ringPoints(b, k) { // 土星環：取樣 3D 圓（環面相對黃道傾斜 27°）
+  const tilt = 26.7 * DEG, ct = Math.cos(tilt), st = Math.sin(tilt);
+  const R = bodySize(b) * k, out = [];
+  for (let n = 0; n < 48; n++) {
+    const a = TAU * n / 48, cx = Math.cos(a) * R, cy = Math.sin(a) * R;
+    out.push({ x: b.disp.x + cx, y: b.disp.y + cy * ct, z: b.disp.z + cy * st });
+  }
+  return out;
+}
+function drawRingHalf(b, near) {
+  ctx.strokeStyle = 'rgba(214,194,150,0.8)';
+  for (const [k, w, al] of [[1.45, 0.9, 0.30], [1.75, 1.6, 0.55], [2.1, 1.1, 0.38]]) {
+    const pts = ringPoints(b, k).map(q => { const p = proj(q); return p ? { ...p, near: p.pz < b.scr.pz } : null; });
+    ctx.globalAlpha = al;
+    ctx.lineWidth = Math.max(0.6, w * b.scr.k * 0.9);
+    ctx.beginPath();
+    let pen = false;
+    for (let n = 0; n <= pts.length; n++) {
+      const p = pts[n % pts.length];
+      if (!p || p.near !== near) { pen = false; continue; }
+      pen ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y);
+      pen = true;
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawComet(b, t) {
+  const p = b.scr, rr = Math.max(1.3, bodySize(b) * 0.55 * p.k);
+  const Lw = Math.min(150, 130 / (b.curR * b.curR)); // 彗尾長度（世界單位），越近太陽越長
+  if (Lw > 6) {
+    const dl = Math.hypot(b.disp.x, b.disp.y, b.disp.z) || 1;
+    const tip = proj({ x: b.disp.x * (1 + Lw / dl), y: b.disp.y * (1 + Lw / dl), z: b.disp.z * (1 + Lw / dl) });
+    if (tip) {
+      let dx = tip.x - p.x, dy = tip.y - p.y;
+      const ll = Math.hypot(dx, dy) || 1; dx /= ll; dy /= ll;
+      const px = -dy, py = dx, w0 = rr * 1.8;
+      for (const [rot, col] of [[0.16, 'rgba(255,235,200,0.30)'], [0, 'rgba(150,215,255,0.45)']]) {
+        const c = Math.cos(rot), s = Math.sin(rot);
+        const tx = p.x + (dx * c - dy * s) * ll, ty = p.y + (dx * s + dy * c) * ll;
+        const g = ctx.createLinearGradient(p.x, p.y, tx, ty);
+        g.addColorStop(0, col); g.addColorStop(1, 'rgba(150,215,255,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(p.x + px * w0, p.y + py * w0);
+        ctx.lineTo(p.x - px * w0, p.y - py * w0);
+        ctx.lineTo(tx, ty);
+        ctx.closePath(); ctx.fill();
+      }
+    }
+  }
+  const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rr * 3);
+  g.addColorStop(0, 'rgba(230,250,255,0.9)');
+  g.addColorStop(0.3, 'rgba(170,220,255,0.35)');
+  g.addColorStop(1, 'rgba(170,220,255,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(p.x, p.y, rr * 3, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#eef9ff';
+  ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, TAU); ctx.fill();
+  drawSelRing(b, p, rr, t);
+}
+function drawSelRing(b, p, r, t) {
+  if (b !== selected) return;
+  ctx.strokeStyle = 'rgba(122,162,255,0.9)';
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([4, 4]);
+  ctx.lineDashOffset = -t * 18;
+  ctx.beginPath(); ctx.arc(p.x, p.y, r + 7, 0, TAU); ctx.stroke();
+  ctx.setLineDash([]);
+}
+function drawPlanet(b, sunScr, t) {
+  const p = b.scr, r = b.rpx;
+  if (p.x < -90 || p.x > W + 90 || p.y < -90 || p.y > H + 90) return;
+  if (b.comet) { drawComet(b, t); return; }
+
+  let lx = 0, ly = 0;
+  if (sunScr) {
+    lx = sunScr.x - p.x; ly = sunScr.y - p.y;
+    const ll = Math.hypot(lx, ly) || 1; lx /= ll; ly /= ll;
+  }
+  if (b.ringed) drawRingHalf(b, false);
+
+  const g = ctx.createRadialGradient(p.x + lx * r * 0.55, p.y + ly * r * 0.55, r * 0.1, p.x, p.y, r * 1.02);
+  g.addColorStop(0, b.lit); g.addColorStop(0.5, b.col); g.addColorStop(1, b.dark);
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU); ctx.fill();
+
+  if (b.banded && r > 5) {
+    ctx.save();
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU); ctx.clip();
+    ctx.translate(p.x, p.y); ctx.rotate(0.18);
+    ctx.fillStyle = 'rgba(120,75,35,0.30)';
+    for (let n = -2; n <= 2; n++) ctx.fillRect(-r, n * r * 0.42 - r * 0.09, 2 * r, r * 0.18);
+    ctx.restore();
+  }
+  if (b.ringed) drawRingHalf(b, true);
+  drawSelRing(b, p, r, t);
+}
+// 月相：永遠把朝太陽的那半邊照亮，sunAng 為螢幕上指向太陽的角度
+function drawPhaseDisc(g, cx, cy, r, frac, sunAng, lit, dark) {
+  g.save();
+  g.translate(cx, cy);
+  g.rotate(sunAng);                         // 旋轉後 +x 指向太陽（受光面）
+  g.beginPath(); g.arc(0, 0, r, 0, TAU); g.clip();
+  g.fillStyle = dark;                       // 夜面
+  g.fillRect(-r - 1, -r - 1, 2 * r + 2, 2 * r + 2);
+  g.fillStyle = lit;                        // 受光面
+  g.fillRect(0, -r - 1, r + 1, 2 * r + 2);
+  const ew = r * Math.abs(1 - 2 * frac);    // 明暗界線（橢圓）
+  g.fillStyle = frac > 0.5 ? lit : dark;
+  g.beginPath(); g.ellipse(0, 0, ew, r, 0, 0, TAU); g.fill();
+  g.restore();
+  g.strokeStyle = 'rgba(210,210,220,0.3)'; g.lineWidth = 0.8;
+  g.beginPath(); g.arc(cx, cy, r, 0, TAU); g.stroke();
+}
+function drawMoon(cx, cy, r, frac, sunAng) {
+  drawPhaseDisc(ctx, cx, cy, r, frac, sunAng, '#d9d9e0', '#3a3a42');
+}
+function arrow(g, x1, y1, x2, y2) {
+  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+  const a = Math.atan2(y2 - y1, x2 - x1);
+  g.beginPath();
+  g.moveTo(x2, y2); g.lineTo(x2 - 6 * Math.cos(a - 0.4), y2 - 6 * Math.sin(a - 0.4));
+  g.moveTo(x2, y2); g.lineTo(x2 - 6 * Math.cos(a + 0.4), y2 - 6 * Math.sin(a + 0.4));
+  g.stroke();
+}
+// 卡片裡的即時示意圖：太陽（左）照亮月球朝它的一半，虛線為地球看月球的視線
+function drawMoonDiagram() {
+  const g = moonDiagCtx; if (!g) return;
+  const ex = 150, ey = 60, orbit = 42;
+  g.clearRect(0, 0, 232, 124);
+  g.font = '11px -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei", "Segoe UI", sans-serif';
+  g.textAlign = 'center';
+  g.fillStyle = '#ffce5c';                  // 太陽
+  g.beginPath(); g.arc(20, ey, 12, 0, TAU); g.fill();
+  g.strokeStyle = 'rgba(255,206,92,0.7)'; g.lineWidth = 1;
+  for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; g.beginPath(); g.moveTo(20 + Math.cos(a) * 14, ey + Math.sin(a) * 14); g.lineTo(20 + Math.cos(a) * 18, ey + Math.sin(a) * 18); g.stroke(); }
+  g.strokeStyle = 'rgba(255,221,150,0.5)';  // 陽光由左射入
+  for (const yy of [ey - 28, ey, ey + 28]) arrow(g, 40, yy, 90, yy);
+  g.strokeStyle = 'rgba(150,170,220,0.3)'; g.setLineDash([3, 4]);  // 月球軌道
+  g.beginPath(); g.arc(ex, ey, orbit, 0, TAU); g.stroke(); g.setLineDash([]);
+  g.fillStyle = '#5d8fd8'; g.beginPath(); g.arc(ex, ey, 12, 0, TAU); g.fill();  // 地球
+  g.save(); g.beginPath(); g.arc(ex, ey, 12, 0, TAU); g.clip();
+  g.fillStyle = 'rgba(0,0,0,0.42)'; g.fillRect(ex, ey - 12, 13, 24); g.restore();  // 右半=夜
+  const a = Math.acos(Math.max(-1, Math.min(1, 2 * MOON.frac - 1)));  // α=0 在右(滿月)、180°在左(新月)
+  const mx = ex + orbit * Math.cos(a), my = ey + orbit * Math.sin(a) * (MOON.wax ? 1 : -1);
+  g.strokeStyle = 'rgba(150,210,255,0.65)'; g.setLineDash([2, 3]);  // 地球→月球的視線
+  g.beginPath(); g.moveTo(ex, ey); g.lineTo(mx, my); g.stroke(); g.setLineDash([]);
+  g.save(); g.beginPath(); g.arc(mx, my, 9, 0, TAU); g.clip();  // 月球：左半亮、右半暗
+  g.fillStyle = '#3a3a42'; g.fillRect(mx - 9, my - 9, 18, 18);
+  g.fillStyle = '#ececf2'; g.fillRect(mx - 9, my - 9, 9, 18);
+  g.restore();
+  g.strokeStyle = 'rgba(210,210,220,0.45)'; g.lineWidth = 0.8;
+  g.beginPath(); g.arc(mx, my, 9, 0, TAU); g.stroke();
+  g.fillStyle = 'rgba(255,221,150,0.85)'; g.fillText('太陽', 20, ey + 26);
+  g.fillStyle = 'rgba(150,190,255,0.9)'; g.fillText('地球', ex, ey + 26);
+  g.fillStyle = 'rgba(225,228,240,0.9)'; g.fillText('月球', mx, my - 13);
+}
+function drawMoonCard() {
+  if (moonShapeCtx) {
+    moonShapeCtx.clearRect(0, 0, 64, 64);
+    drawPhaseDisc(moonShapeCtx, 32, 32, 26, MOON.frac, Math.PI, '#ececf2', '#3a3a42');  // 受光朝左，與示意圖一致
+  }
+  drawMoonDiagram();
+}
+function phaseName(frac, waxing) {
+  if (frac < 0.04) return '新月';
+  if (frac > 0.96) return '滿月';
+  if (frac > 0.46 && frac < 0.54) return waxing ? '上弦月' : '下弦月';
+  if (frac < 0.5) return waxing ? '眉月' : '殘月';
+  return waxing ? '盈凸月' : '虧凸月';
+}
+function drawKidLesson() {
+  ctx.textAlign = 'center';
+  ctx.font = '12px -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei", "Segoe UI", sans-serif';
+  ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 4;
+  const earth = BODIES[2];
+  if (earth.scr && earth.rpx > 16) {
+    const sun = proj({ x: 0, y: 0, z: 0 });
+    if (sun) {
+      let dx = sun.x - earth.scr.x, dy = sun.y - earth.scr.y;
+      const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+      const off = earth.rpx + 15;
+      ctx.fillStyle = 'rgba(255,221,150,0.95)';
+      ctx.fillText('白天', earth.scr.x + dx * off, earth.scr.y + dy * off + 4);
+      ctx.fillStyle = 'rgba(150,165,210,0.9)';
+      ctx.fillText('晚上', earth.scr.x - dx * off, earth.scr.y - dy * off + 4);
+    }
+  }
+  if (earthMoon) {
+    ctx.fillStyle = 'rgba(225,230,245,0.95)';
+    ctx.fillText(earthMoon.name, earthMoon.x, earthMoon.y - earthMoon.r - 7);
+  }
+  ctx.shadowBlur = 0;
+}
+function drawLabels() {
+  ctx.font = '12px -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei", "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(218,228,250,0.85)';
+  ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 4;
+  for (const b of BODIES) {
+    if (!b.scr || b.scr.x < -20 || b.scr.x > W + 20 || b.scr.y < -20 || b.scr.y > H + 20) continue;
+    ctx.fillText(b.name, b.scr.x, b.scr.y - b.rpx - 8);
+  }
+  ctx.shadowBlur = 0;
+}
+
+// ---------- 太陽所在星座（以地球視角） ----------
+function sunZodiac() {
+  const e = BODIES[2].pos;
+  const lam = Math.atan2(-e.y, -e.x);
+  let best = null, bd = 9;
+  for (const c of ZODIAC) {
+    let d = Math.abs(lam - c.lam) % TAU;
+    if (d > Math.PI) d = TAU - d;
+    if (d < bd) { bd = d; best = c; }
+  }
+  return best;
+}
+
+// ---------- 主迴圈 ----------
+function frame(now) {
+  const dt = Math.min(0.1, (now - lastT) / 1000);
+  lastT = now;
+  const t = now / 1000;
+
+  if (!paused) {
+    simDays += speed * dt;
+    for (const a of asteroids) a.th = (a.th + a.w * speed * dt) % TAU;
+  }
+  for (const b of BODIES) {
+    b.pos = orbitPos(b, simDays);
+    b.disp = compress(b.pos);
+    b.curR = b.pos.r;
+  }
+
+  zoom += (zoomT - zoom) * Math.min(1, dt * 5);
+  if (following && selected) {
+    const tg = selected === MOON ? BODIES[2].disp : selected.disp;   // 跟隨月球時鏡頭對準地球，看月球繞轉
+    target.x += (tg.x - target.x) * Math.min(1, dt * 6);
+    target.y += (tg.y - target.y) * Math.min(1, dt * 6);
+    target.z += (tg.z - target.z) * Math.min(1, dt * 6);
+  } else if (recenter) {
+    target.x *= 1 - Math.min(1, dt * 6); target.y *= 1 - Math.min(1, dt * 6); target.z *= 1 - Math.min(1, dt * 6);
+    if (Math.abs(target.x) + Math.abs(target.y) + Math.abs(target.z) < 0.4) { target = { x: 0, y: 0, z: 0 }; recenter = false; }
+  }
+  camBasis();
+
+  ctx.fillStyle = '#04050c';
+  ctx.fillRect(0, 0, W, H);
+  const hot = sunZodiac();
+  drawStars(t);
+  if (showZodiac) drawZodiac(hot);
+  if (showOrbits) for (const b of BODIES) drawOrbit(b);
+  if (showBelt) drawBelt();
+
+  // 透視投影 + 畫家演算法（由遠到近）
+  earthMoon = null;
+  const sunScr = proj({ x: 0, y: 0, z: 0 });
+  const order = [];
+  if (sunScr) order.push({ pz: sunScr.pz, fn: () => drawSunAt(sunScr, t) });
+  for (const b of BODIES) {
+    b.scr = proj(b.disp);
+    if (!b.scr) continue;
+    b.rpx = Math.max(1.2, bodySize(b) * b.scr.k);
+    order.push({ pz: b.scr.pz, fn: () => drawPlanet(b, sunScr, t) });
+    if (b.hasMoon && sunScr) {
+      const ma = TAU * simDays / 27.322;
+      const Rd = Math.hypot(b.disp.x, b.disp.y, b.disp.z) || 1;
+      const mr = Math.min(bodySize(b) * 2.8, Rd * 0.4);   // 上限避免真實比例下月球盪出地球軌道
+      MOON.disp = { x: b.disp.x + mr * Math.cos(ma), y: b.disp.y + mr * Math.sin(ma), z: b.disp.z };
+      MOON.frac = (1 - (-b.disp.x * Math.cos(ma) - b.disp.y * Math.sin(ma)) / Rd) / 2;  // 0 新月、1 滿月
+      MOON.wax = (-b.disp.x * Math.sin(ma) + b.disp.y * Math.cos(ma)) > 0;
+      const mp = proj(MOON.disp);
+      MOON.scr = mp; MOON.rpx = mp ? bodySize(b) * 0.34 * mp.k : 0;
+      if (mp && (b.rpx > 6 || selected === MOON)) {
+        const sunAng = Math.atan2(sunScr.y - mp.y, sunScr.x - mp.x);
+        const mrpx = MOON.rpx, frac = MOON.frac, wax = MOON.wax, sel = selected === MOON;
+        order.push({ pz: mp.pz, fn: () => {
+          if (mrpx >= 2.2) drawMoon(mp.x, mp.y, mrpx, frac, sunAng);
+          else { ctx.fillStyle = '#bcbcc4'; ctx.beginPath(); ctx.arc(mp.x, mp.y, Math.max(1, mrpx), 0, TAU); ctx.fill(); }
+          if (sel) { ctx.strokeStyle = 'rgba(122,162,255,0.9)'; ctx.lineWidth = 1.2; ctx.setLineDash([4, 4]); ctx.lineDashOffset = -t * 18; ctx.beginPath(); ctx.arc(mp.x, mp.y, Math.max(mrpx, 4) + 7, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
+        } });
+        if (kidsMode && mrpx >= 2.2) earthMoon = { x: mp.x, y: mp.y, r: mrpx, name: phaseName(frac, wax) };
+      }
+    }
+  }
+  order.sort((a, b2) => b2.pz - a.pz);
+  for (const o of order) o.fn();
+
+  if (showLabels) drawLabels();
+  if (kidsMode) drawKidLesson();
+  if (selected === MOON) drawMoonCard();
+
+  uiClock += dt;
+  if (uiClock > 0.2) { uiClock = 0; updateHud(hot); }
+
+  requestAnimationFrame(frame);
+}
+
+// ---------- 介面 ----------
+const $ = id => document.getElementById(id);
+function fmtSpeed() {
+  if (speed < 1) return (speed * 24).toFixed(1) + ' 小時/秒';
+  if (speed < 365) return Math.round(speed) + ' 天/秒';
+  return (speed / 365.25).toFixed(1) + ' 年/秒';
+}
+function updateHud(hot) {
+  const d = new Date(J2000 + simDays * 864e5);
+  $('date').textContent = d.getUTCFullYear() + ' 年 ' + (d.getUTCMonth() + 1) + ' 月 ' + d.getUTCDate() + ' 日';
+  $('zodiacNow').innerHTML = showZodiac && hot ? '太陽位於 <b>' + hot.n + '</b>' : '';
+  const dist = $('iDist');
+  if (dist && selected && !$('info').classList.contains('hidden')) {
+    const km = (selected.curR * AU_E8KM).toFixed(2);
+    dist.textContent = selected.curR.toFixed(3) + ' AU · ' + km + ' 億公里';
+  }
+  if (selected === MOON) {
+    const mn = $('mName'), mp = $('mPct');
+    if (mn) mn.textContent = phaseName(MOON.frac, MOON.wax);
+    if (mp) mp.textContent = Math.round(MOON.frac * 100) + '%';
+  }
+}
+function weightTag(g) {
+  if (g < 0.5) return '輕得像羽毛，可以跳超高！';
+  if (g < 0.95) return '比地球輕一點點';
+  if (g <= 1.15) return '和地球差不多！';
+  return '好重，腳步變得好沉！';
+}
+function speak(b) {
+  if (!window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(b.name + '，' + b.kid.nick + '。' + b.kid.fun);
+  u.lang = 'zh-TW'; u.rate = 0.92; u.pitch = 1.08;
+  const v = speechSynthesis.getVoices().find(x => /zh-TW|zh-HK|zh-CN|Chinese|Mandarin|Cantonese/i.test(x.lang + ' ' + x.name));
+  if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+function adultHTML(b) {
+  const rows = [
+    ['與太陽距離', '<span id="iDist">—</span>'],
+    ['直徑', b.diam], ['自轉週期', b.day], ['公轉週期', b.year], ['溫度', b.temp], ['衛星數', b.moons],
+  ].map(([k, v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join('');
+  return `<h2>${b.name}</h2><div class="type">${b.type}</div>${rows}<div class="fact">${b.fact}</div>`;
+}
+function kidHTML(b) {
+  const k = b.kid;
+  const dots = k.dots ? `<span class="kdots">${'<span class="kd"></span>'.repeat(Math.min(k.dots, 12))}</span>` : '';
+  const ring = b.ringed ? '<div class="kr"></div>' : '';
+  const weight = b.comet
+    ? '<div class="kwbig">幾乎沒有重量</div><div class="kwtag">你會一直飄起來！</div>'
+    : `<div class="kwbig">在這裡會是 ${Math.round(KID_KG * k.g)} 公斤</div><div class="kwtag">${weightTag(k.g)}</div>`;
+  const wlab = b.comet ? '有多重？' : `假如你在地球 ${KID_KG} 公斤…`;
+  return `
+    <div class="khead">
+      <div class="kp" style="background:radial-gradient(circle at 35% 32%, ${b.lit}, ${b.col} 55%, ${b.dark})">${ring}</div>
+      <div><div class="kname">${b.name}</div><div class="knick">${k.nick}</div></div>
+    </div>
+    <button id="kSpeak" class="kspeak">🔊 唸給我聽</button>
+    <div class="krow"><div class="klab">有多大？</div><div class="kbig">${k.size}</div>${dots}</div>
+    <div class="krow"><div class="klab">${wlab}</div>${weight}</div>
+    <div class="kfun">${k.fun}</div>`;
+}
+function moonAdultHTML() {
+  const rows = [
+    ['與地球距離', '約 384,400 公里'],
+    ['直徑', '3,474 公里（約 1/4 地球）'],
+    ['自轉＝公轉', '27.3 天（潮汐鎖定）'],
+    ['繞地球一圈', '27.3 天'],
+    ['表面溫度', '−173 至 127 °C'],
+  ].map(([k, v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join('');
+  return `<h2>月球</h2><div class="type">地球的衛星</div>
+    <div class="mphase">目前相位：<b id="mName">—</b>（照明 <b id="mPct">—</b>）</div>
+    <canvas id="moonDiagram" class="mdiagram"></canvas>
+    <div class="mcap">太陽（左）照亮月球朝它的一半；藍色虛線是我們從地球看出去的視線。月球繞地球時，視線看到的受光面多寡改變，就形成月相。</div>
+    ${rows}
+    <div class="fact">月球本身不發光，月光是反射的陽光。月相來自「照明角度」的變化，與地球的影子無關——地球擋住陽光才是月食。</div>`;
+}
+function moonKidHTML() {
+  return `
+    <div class="khead">
+      <canvas id="moonShape" class="kmoon"></canvas>
+      <div><div class="kname">月球</div><div class="knick">${MOON.kid.nick}</div></div>
+    </div>
+    <button id="kSpeak" class="kspeak">🔊 唸給我聽</button>
+    <div class="mphase">現在是 <b id="mName">—</b>，亮了 <b id="mPct">—</b></div>
+    <canvas id="moonDiagram" class="mdiagram"></canvas>
+    <div class="mcap">太陽從左邊照過來，月球朝太陽的一半是亮的，背面是黑的。藍色虛線是你從地球看月亮的方向。</div>
+    <div class="mexplain">月球繞著地球轉，當我們看到亮的部分時多時少，月亮就「變形」了！這不是被影子遮住，而是我們看的角度不一樣。</div>
+    <div class="krow"><div class="klab">離地球多遠？</div><div class="kbig">大約 38 萬公里</div></div>`;
+}
+function setupMoonCanvases() {
+  const setup = (cv, w, h) => {
+    if (!cv) return null;
+    cv.width = w * DPR; cv.height = h * DPR;
+    cv.style.width = w + 'px'; cv.style.height = h + 'px';
+    const c = cv.getContext('2d'); c.setTransform(DPR, 0, 0, DPR, 0, 0); return c;
+  };
+  moonDiagCtx = setup(moonDiagram = $('moonDiagram'), 232, 124);
+  moonShapeCtx = setup(moonShape = $('moonShape'), 64, 64);
+}
+function openInfo(b) {
+  const moon = b.special === 'moon';
+  $('infoBody').innerHTML = moon ? (kidsMode ? moonKidHTML() : moonAdultHTML()) : (kidsMode ? kidHTML(b) : adultHTML(b));
+  $('info').classList.remove('hidden');
+  $('info').classList.toggle('kid', kidsMode);
+  const sp = $('kSpeak'); if (sp) sp.onclick = () => speak(b);
+  if (moon) setupMoonCanvases(); else { moonDiagCtx = moonShapeCtx = null; }
+  updateHud(sunZodiac());
+}
+function select(b) {
+  selected = b; following = true; recenter = false;
+  if (b.special === 'moon') {
+    zoomT = Math.max(3, Math.min(18, DIST0 * 13 / FOCAL));   // 框住月球軌道，地球留在中央
+  } else {
+    const R = Math.hypot(b.disp.x, b.disp.y, b.disp.z);
+    zoomT = Math.max(0.6, Math.min(9, DIST0 / (R * 3.0 + 70)));
+  }
+  openInfo(b);
+  if (kidsMode) speak(b);
+  if (gameMode && b.special !== 'moon') checkAnswer(b);
+  document.querySelectorAll('.chip').forEach(c => c.classList.toggle('sel', c.dataset.name === b.name));
+}
+function deselect() {
+  selected = null; following = false;
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  moonDiagCtx = moonShapeCtx = null;
+  $('info').classList.add('hidden');
+  document.querySelectorAll('.chip').forEach(c => c.classList.remove('sel'));
+  zoomT = 1; recenter = true;
+}
+
+// ---------- 任務遊戲（尋寶找行星 + 太空護照貼紙） ----------
+const MISSIONS = {
+  '水星': ['找出最靠近太陽的行星', '哪一顆行星最小？', '找出跑得最快的行星'],
+  '金星': ['找出最熱的行星', '找出躲在毒雲後面的行星'],
+  '地球': ['找出我們住的藍色星球', '找出有生命的星球'],
+  '火星': ['找出紅紅的沙漠行星', '找出有最高火山的行星'],
+  '木星': ['找出最大的行星', '找出行星裡的大塊頭'],
+  '土星': ['找出戴著大呼啦圈的行星', '找出有美麗光環的行星'],
+  '天王星': ['找出躺著滾的行星', '找出側躺著轉圈圈的行星'],
+  '海王星': ['找出風最大的行星', '找出離太陽最遠的行星'],
+  '哈雷彗星': ['找出拖著長尾巴的訪客', '找出 2061 年會回來的彗星'],
+};
+const pick = a => a[Math.floor(Math.random() * a.length)];
+function buildQueue() {
+  const names = BODIES.map(b => b.name);
+  for (let i = names.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [names[i], names[j]] = [names[j], names[i]]; }
+  missionQueue = names.map(n => ({ body: n, clue: pick(MISSIONS[n]) }));
+  missionIdx = 0; stamped = new Set(); answerLock = false;
+}
+function renderStamps() {
+  $('mstamps').innerHTML = BODIES.map(b =>
+    `<span class="stamp${stamped.has(b.name) ? ' got' : ''}" style="--c:${b.col}" title="${b.name}"></span>`).join('');
+  $('mcount').textContent = stamped.size + '/' + BODIES.length;
+}
+function showMission() {
+  $('mq').textContent = missionQueue[missionIdx].clue;
+  renderStamps();
+}
+function cheer(text, soft) {
+  const c = $('cheer');
+  c.innerHTML = text; c.className = soft ? 'show soft' : 'show';
+  clearTimeout(c._t);
+  c._t = setTimeout(() => { if (!c.classList.contains('big')) c.className = ''; }, soft ? 900 : 1200);
+}
+function popStamp(name) {
+  const i = BODIES.findIndex(x => x.name === name);
+  const el = $('mstamps').children[i];
+  if (el) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+}
+function checkAnswer(b) {
+  if (!gameMode || answerLock || missionIdx >= missionQueue.length) return;
+  if (b.name === missionQueue[missionIdx].body) {
+    stamped.add(b.name); renderStamps(); popStamp(b.name);
+    cheer(pick(['答對了！⭐', '太棒了！🌟', '你找到了！🎉']));
+    missionIdx++; answerLock = true;
+    if (stamped.size >= BODIES.length) setTimeout(() => { answerLock = false; endGame(); }, 1000);
+    else setTimeout(() => { answerLock = false; showMission(); }, 1400);
+  } else {
+    cheer('再試試看！🔭', true);
+  }
+}
+function endGame() {
+  const c = $('cheer');
+  c.innerHTML = '🏆 你蒐集了全部 ' + BODIES.length + ' 個星球！<br><button id="again">再玩一次</button>';
+  c.className = 'show big';
+  confetti();
+  $('again').onclick = () => { c.className = ''; buildQueue(); showMission(); };
+}
+function confetti() {
+  const cols = ['#ffd961', '#7aa2ff', '#ff7a59', '#5dcaa5', '#ed93b1', '#93d3da'];
+  for (let i = 0; i < 36; i++) {
+    const d = document.createElement('div');
+    d.className = 'confetti';
+    d.style.left = (8 + Math.random() * 84) + 'vw';
+    d.style.background = cols[i % cols.length];
+    d.style.animationDelay = (Math.random() * 0.4).toFixed(2) + 's';
+    document.body.appendChild(d);
+    setTimeout(() => d.remove(), 2700);
+  }
+}
+
+for (const b of BODIES) {
+  const c = document.createElement('div');
+  c.className = 'chip'; c.dataset.name = b.name;
+  c.innerHTML = `<span class="dot" style="background:${b.col}"></span>${b.name}`;
+  c.onclick = () => select(b);
+  $('chips').appendChild(c);
+}
+{
+  const c = document.createElement('div');
+  c.className = 'chip'; c.dataset.name = MOON.name;
+  c.innerHTML = `<span class="dot" style="background:${MOON.col}"></span>${MOON.name}`;
+  c.onclick = () => select(MOON);
+  $('chips').appendChild(c);
+}
+$('infoClose').onclick = deselect;
+$('playBtn').onclick = () => { paused = !paused; $('playBtn').textContent = paused ? '▶' : '⏸'; };
+$('speed').oninput = e => { speed = Math.pow(10, +e.target.value); $('speedLabel').textContent = fmtSpeed(); };
+$('zoomIn').onclick = () => { zoomT = Math.min(20, zoomT * 1.5); };
+$('zoomOut').onclick = () => { zoomT = Math.max(0.2, zoomT / 1.5); };
+$('resetBtn').onclick = () => { deselect(); yaw = -1.05; pitch = 0.30; };
+
+function bindPill(id, get, set) {
+  $(id).onclick = () => { set(!get()); $(id).classList.toggle('on', get()); };
+}
+bindPill('tOrbits', () => showOrbits, v => showOrbits = v);
+bindPill('tLabels', () => showLabels, v => showLabels = v);
+bindPill('tBelt', () => showBelt, v => showBelt = v);
+bindPill('tZodiac', () => showZodiac, v => showZodiac = v);
+$('tKids').onclick = () => {
+  kidsMode = !kidsMode;
+  $('tKids').classList.toggle('on', kidsMode);
+  if (selected) openInfo(selected);
+};
+$('tGame').onclick = () => {
+  gameMode = !gameMode;
+  $('tGame').classList.toggle('on', gameMode);
+  $('mbar').classList.toggle('hidden', !gameMode);
+  if (gameMode) {
+    if (!kidsMode) { kidsMode = true; $('tKids').classList.add('on'); if (selected) openInfo(selected); }
+    buildQueue(); showMission(); hideHint();
+  } else {
+    $('cheer').className = '';
+  }
+};
+$('tScale').onclick = () => {
+  P = P === 1 ? 0.55 : 1;
+  $('tScale').classList.toggle('on', P === 1);
+  rebuildOrbits();
+};
+
+// 指標：拖曳旋轉視角，點擊選取天體
+let dragging = false, moved = 0, last = null;
+canvas.addEventListener('pointerdown', e => {
+  dragging = true; moved = 0; last = { x: e.clientX, y: e.clientY };
+  canvas.classList.add('dragging');
+  canvas.setPointerCapture(e.pointerId);
+  hideHint();
+});
+canvas.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const dx = e.clientX - last.x, dy = e.clientY - last.y;
+  moved += Math.abs(dx) + Math.abs(dy);
+  yaw -= dx * 0.005;
+  pitch = Math.max(-1.45, Math.min(1.45, pitch + dy * 0.005));
+  last = { x: e.clientX, y: e.clientY };
+});
+canvas.addEventListener('pointerup', e => {
+  dragging = false; canvas.classList.remove('dragging');
+  if (moved < 5) {
+    let best = null, bd = 1e9;
+    for (const b of BODIES) {
+      if (!b.scr) continue;
+      const d = Math.hypot(e.clientX - b.scr.x, e.clientY - b.scr.y);
+      if (d < Math.max(12, b.rpx + 6) && d < bd) { bd = d; best = b; }
+    }
+    if (MOON.scr && MOON.rpx > 3) {
+      const d = Math.hypot(e.clientX - MOON.scr.x, e.clientY - MOON.scr.y);
+      if (d < Math.max(12, MOON.rpx + 6) && d < bd) { bd = d; best = MOON; }
+    }
+    if (best) select(best);
+  }
+});
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  zoom = zoomT = Math.max(0.2, Math.min(20, zoom * Math.exp(-e.deltaY * 0.0014)));
+  hideHint();
+}, { passive: false });
+
+let pinch = null;
+canvas.addEventListener('touchstart', e => { if (e.touches.length === 2) pinch = dist2(e); }, { passive: true });
+canvas.addEventListener('touchmove', e => {
+  if (e.touches.length === 2 && pinch) {
+    const d = dist2(e);
+    zoom = zoomT = Math.max(0.2, Math.min(20, zoom * d / pinch));
+    pinch = d;
+  }
+}, { passive: true });
+canvas.addEventListener('touchend', () => { pinch = null; });
+function dist2(e) { return Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); }
+
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') { e.preventDefault(); $('playBtn').click(); }
+  else if (e.key === '+' || e.key === '=') $('zoomIn').click();
+  else if (e.key === '-') $('zoomOut').click();
+  else if (e.key === '0') $('resetBtn').click();
+  else if (e.key === 'Escape') deselect();
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); yaw += 0.06; }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); yaw -= 0.06; }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); pitch = Math.min(1.45, pitch + 0.05); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); pitch = Math.max(-1.45, pitch - 0.05); }
+});
+
+let hintHidden = false;
+function hideHint() { if (!hintHidden) { hintHidden = true; $('hint').classList.add('hide'); } }
+setTimeout(hideHint, 10000);
+
+window.addEventListener('resize', resize);
+
+// ---------- 啟動 ----------
+for (const b of BODIES) initMatrix(b);
+initZodiac();
+resize();
+rebuildOrbits();
+makeStars();
+makeBelt();
+$('speedLabel').textContent = fmtSpeed();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
